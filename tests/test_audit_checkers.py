@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -31,6 +32,43 @@ def stub_ledger():
 
 
 class AuditCheckersTests(unittest.TestCase):
+    def test_only_the_first_offline_command_gets_credit(self):
+        ledger = stub_ledger()
+        first = "python3 tools/first.py --check"
+        later = "python3 results/second/verify.py"
+        for row in ledger["claims"]:
+            row["recheck_commands"] = ["example_audit --live", first, later]
+        with patch.object(audit, "load_ledger", return_value=ledger), \
+                patch.object(audit, "run_command", return_value=(True, 0)) as run:
+            report = audit.build_audit()
+        run.assert_called_once_with(first)
+        self.assertEqual(report["summary"]["offline_ran_exit_zero"], 2)
+        for row in report["claims"]:
+            self.assertEqual(row["recheck_commands"], [first, later])
+            self.assertEqual(row["checker"], "tools/first.py")
+            self.assertTrue(row["run_executed"])
+            self.assertTrue(row["run_exit_zero"])
+
+    def test_skipped_checks_have_no_result_or_fallback(self):
+        for first, flag in (
+            ("python3 tools/audit_checkers.py --check", "skipped_self_recheck"),
+            ("python3 tools/audit_checkers.py --write", "skipped_self_recheck"),
+            ("python3 -m unittest discover -s tests -v", "skipped_heavy_recheck"),
+        ):
+            with self.subTest(first=first):
+                ledger = stub_ledger()
+                ledger["claims"][0]["recheck_commands"] = [first, "python3 tools/other.py"]
+                with patch.object(audit, "load_ledger", return_value=ledger), \
+                        patch.object(audit, "run_command") as run:
+                    report = audit.build_audit()
+                run.assert_not_called()
+                row = report["claims"][0]
+                self.assertTrue(row[flag])
+                self.assertFalse(row["run_executed"])
+                self.assertIsNone(row["run_exit_zero"])
+                self.assertIsNone(row["checker"])
+                self.assertEqual(report["summary"]["offline_ran_exit_zero"], 0)
+
     def test_skip_run_structure(self):
         with tempfile.TemporaryDirectory() as tmp:
             ledger_path = Path(tmp) / "claims-ledger.json"

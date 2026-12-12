@@ -20,7 +20,7 @@ mathematics and verification process, nothing domain-specific.
 | `tools/export_claims_ledger.py` | Project Asma `tools/` | None |
 | `tools/check_sha256_manifests.py` | Project Asma `tools/` | None |
 | `tools/check_implementation_hashes.py` | Project Asma `tools/` | None |
-| `tools/audit_checkers.py` | Project Asma `tools/` | Only a clean exit message when the adopting repository has not committed `registries/claims-ledger.json` yet (upstream raised a traceback); test adapted; see below |
+| `tools/audit_checkers.py` | Project Asma `tools/` | Reports a missing ledger cleanly. Credits only the selected offline command and marks skipped self-checks explicitly. |
 | `tools/analyze_validation_capacity.py` | Project Asma `tools/` | Adapted: the study-pinned integrity checks (registry file hashes, the split-phrase pin, the committed artifact) were dropped. The exact binomial mathematics (`perfect_lower_bound`, `minimum_perfect_n`, `specificity_grid`) is unchanged, and the CLI is now generic (`--n`, `--target`, `--alpha`). |
 
 | Test path | Local changes |
@@ -65,8 +65,14 @@ A repository adopting this port would:
    replay them with `tools/check_sha256_manifests.py`.
 4. Track `implementation_sha256` fields in any registry JSON with
    `tools/check_implementation_hashes.py`.
-5. Periodically run `tools/audit_checkers.py` to replay every offline
-   re-check command and probe digest-bound certificates for tamper sensitivity.
+5. Periodically run `tools/audit_checkers.py` to replay the first offline
+   command per verified claim and probe eligible digest-bound certificates.
+
+The audit runs each selected command once and shares its result across
+matching claims. The `checker` field names a recognized script in that
+command. The remaining `recheck_commands` are retained for reference.
+A skipped self-check or full test suite has no checker or exit result.
+The audit records the skip and never substitutes a later command.
 
 The test suite runs under this repository's normal `pytest -q` invocation;
 every ported test is standard-library only.

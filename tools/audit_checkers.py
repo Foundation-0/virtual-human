@@ -181,8 +181,6 @@ def build_audit(run_checks: bool = True) -> dict:
     for row in sorted(verified, key=lambda item: item["id"]):
         cmds = [cmd for cmd in row.get("recheck_commands", []) if offline_command(cmd)]
         checker = None
-        for cmd in cmds:
-            checker = primary_checker(cmd) or checker
         offline_defined_row = bool(cmds)
         if offline_defined_row:
             offline_defined += 1
@@ -193,16 +191,18 @@ def build_audit(run_checks: bool = True) -> dict:
         ran = False
         exit_zero = False
         skipped_heavy = False
+        skipped_self = False
         if run_checks and cmds:
+            # The remaining commands are references only. Attribute the cached
+            # result and any tamper probe to the command selected for replay.
             cmd = cmds[0]
             if cmd in SKIP_HEAVY_RECHECK:
                 skipped_heavy = True
                 skipped_heavy_recheck.append(row["id"])
             elif cmd in SKIP_SELF_RECHECK:
-                ran = True
-                exit_zero = True
-                offline_ran_ok += 1
+                skipped_self = True
             else:
+                checker = primary_checker(cmd)
                 ran = True
                 if cmd not in command_cache:
                     command_cache[cmd] = run_command(cmd)
@@ -234,6 +234,8 @@ def build_audit(run_checks: bool = True) -> dict:
         }
         if skipped_heavy:
             claim["skipped_heavy_recheck"] = True
+        if skipped_self:
+            claim["skipped_self_recheck"] = True
         if not offline_defined_row:
             claim["offline_absence_reason"] = offline_absence_reason(row)
         claims_out.append(claim)
